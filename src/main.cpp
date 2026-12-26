@@ -15,7 +15,7 @@ using namespace geode::prelude;
 
 using Records = std::map<std::string, std::string>;
 struct CollabEvent : globed::ServerEvent<CollabEvent, globed::EventServer::Central> {
-    static constexpr auto Id = "edits-v3"_spr;
+    static constexpr auto Id = "edits-v4"_spr;
     std::string data;
     explicit CollabEvent(std::string value) : data(std::move(value)) {}
     std::vector<uint8_t> encode() const { return {data.begin(), data.end()}; }
@@ -24,6 +24,8 @@ struct CollabEvent : globed::ServerEvent<CollabEvent, globed::EventServer::Centr
         return Ok(CollabEvent(std::string(bytes.begin(), bytes.end())));
     }
 };
+
+#include "Lobby.hpp"
 
 struct Session {
     Peer peer;
@@ -90,7 +92,13 @@ class $modify(CollabUI, EditorUI) {
         cursor->setVisible(false);
         this->addChild(cursor, 48);
         m_fields->cursor = cursor;
+        if (lobby.ready && lobby.valid())
+            this->scheduleOnce(schedule_selector(CollabUI::autoConnect), .25f);
         return true;
+    }
+
+    void autoConnect(float) {
+        if (lobby.ready && lobby.valid() && m_fields->session.prefix.empty()) toggleRoom(nullptr);
     }
 
     void displayPeer(std::string const& text) {
@@ -103,7 +111,7 @@ class $modify(CollabUI, EditorUI) {
         this->unschedule(schedule_selector(CollabUI::pollRoom));
         auto& peer = m_fields->session.peer;
         if (peer.joined && globed::api::room::getId() == peer.room)
-            CollabEvent(peer.prefix() + "X").send(peer.partner);
+            CollabEvent(peer.prefix() + "X" + (message.empty() ? "" : " " + message)).send(peer.partner);
         m_fields->listener.reset();
         m_fields->task.cancel();
         m_fields->session = Session{};
@@ -122,13 +130,14 @@ class $modify(CollabUI, EditorUI) {
             return;
         }
         if (!s.prefix.empty()) return stopRoom("");
-        if (!Mod::get()->getSettingValue<bool>("live")) {
+        bool paired = lobby.ready && lobby.valid();
+        if (!paired && !Mod::get()->getSettingValue<bool>("live")) {
             FLAlertLayer::create("Live editing", "Use a backup copy. Remote changes can clear undo history. Enable live edits in settings for trusted friends only.", "OK")->show();
             return;
         }
         auto room = Mod::get()->getSettingValue<std::string>("room");
         auto url = Mod::get()->getSettingValue<std::string>("relay");
-        bool useGlobed = Mod::get()->getSettingValue<bool>("globed");
+        bool useGlobed = paired || Mod::get()->getSettingValue<bool>("globed");
         if (useGlobed && (!globed::api::available() || !globed::api::net::isConnected() ||
             !globed::api::room::isInRoom() || !globed::api::room::getId() || globed::api::room::getOwner() <= 0)) {
             FLAlertLayer::create("Collab", "Join a trusted Globed room first. Use Globed 2.3 or newer.", "OK")->show();
@@ -165,6 +174,10 @@ class $modify(CollabUI, EditorUI) {
             peer.room = globed::api::room::getId();
             peer.owner = globed::api::room::getOwner();
             peer.host = globed::api::room::isOwner();
+            if (paired) {
+                peer.trusted = lobby.partner;
+                lobby = {};
+            }
             peer.local = s.client;
             peer.layout = fmt::format("{:016x}", hash);
             m_fields->listener.emplace(CollabEvent::listen([this](CollabEvent const& ev, globed::EventOptions const& opts) {
@@ -190,12 +203,21 @@ class $modify(CollabUI, EditorUI) {
             if (!globed::api::net::isConnected() || globed::api::room::getId() != peer.room ||
                 globed::api::room::getOwner() != peer.owner) return stopRoom("Room changed");
             if (!peer.error.empty()) return stopRoom(peer.error);
-            if (++peer.idle > 60) return stopRoom("Timeout - check copies");
+            if (++peer.idle > 180) return stopRoom("Timeout - check copies");
             if (!peer.joined) {
+                if (peer.host && peer.partner && (peer.trusted || globed::api::user::isFriend(peer.partner))) {
+                    CollabEvent(peer.accept()).send(peer.partner);
+                    displayPeer("Connecting...");
+                    return;
+                }
                 peer.prompted = peer.host && peer.partner;
                 if (peer.host && peer.partner)
                     displayPeer(fmt::format("Account {}\nCollab to accept\nIgnore if unknown", peer.partner));
-                if (!peer.host && peer.idle % 16 == 0) CollabEvent(peer.hello()).send(peer.owner);
+                if (!peer.host && peer.idle % 8 == 0) CollabEvent(peer.hello()).send(peer.owner);
+                return;
+            }
+            if (peer.host && !peer.received) {
+                if (peer.idle % 8 == 0) CollabEvent(peer.prefix() + "A " + peer.layout).send(peer.partner);
                 return;
             }
             if (!peer.inbox.empty()) {
@@ -292,10 +314,11 @@ class $modify(CollabUI, EditorUI) {
             }
         if (peer.room) {
             auto status = fmt::format("{:.0f} {:.0f} 0\n{}", mouse.x, mouse.y, info);
+            auto before = peer.sent;
             auto msg = peer.update(status, edits, keys);
             if (!peer.error.empty()) return stopRoom(peer.error);
             if (!msg.empty()) CollabEvent(std::move(msg)).send(peer.partner);
-            s.saved = std::move(current);
+            if (peer.sent != before) s.saved = std::move(current);
             return;
         }
         auto packet = fmt::format("{} {} {} {:.0f} {:.0f}\n{}", s.prefix, ++s.seq, s.ack, mouse.x, mouse.y, info) + edits;
