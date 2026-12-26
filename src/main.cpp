@@ -15,7 +15,7 @@ using namespace geode::prelude;
 
 using Records = std::map<std::string, std::string>;
 struct CollabEvent : globed::ServerEvent<CollabEvent, globed::EventServer::Central> {
-    static constexpr auto Id = "edits-v4"_spr;
+    static constexpr auto Id = "edits-v5"_spr;
     std::string data;
     explicit CollabEvent(std::string value) : data(std::move(value)) {}
     std::vector<uint8_t> encode() const { return {data.begin(), data.end()}; }
@@ -77,7 +77,7 @@ class $modify(CollabUI, EditorUI) {
         menu->setPosition({size.width * .5f, size.height - 41});
         auto button = ButtonSprite::create("Collab");
         button->setScale(.45f);
-        menu->addChild(CCMenuItemSpriteExtra::create(button, this, menu_selector(CollabUI::toggleRoom)));
+        menu->addChild(CCMenuItemSpriteExtra::create(button, this, menu_selector(CollabUI::onCollab)));
         this->addChild(menu, 50);
         auto label = CCLabelBMFont::create("", "bigFont.fnt");
         label->setAnchorPoint({0, 1});
@@ -92,13 +92,78 @@ class $modify(CollabUI, EditorUI) {
         cursor->setVisible(false);
         this->addChild(cursor, 48);
         m_fields->cursor = cursor;
-        if (lobby.ready && lobby.valid())
+        if (lobby.opening == m_editorLayer->m_level && lobby.ready && lobby.valid())
             this->scheduleOnce(schedule_selector(CollabUI::autoConnect), .25f);
         return true;
     }
 
+    void onCollab(CCObject*) {
+        auto& session=m_fields->session;
+        if (!session.prefix.empty()) {
+            if (session.peer.joined && !session.peer.host) {
+                createQuickPopup("Guest editor","Save a Copy creates another local level. Your host keeps the original.",
+                    "Disconnect","Save a Copy",[self=Ref<CollabUI>(this)](FLAlertLayer*,bool save){
+                        if (!self->isRunning()) return;
+                        if (!save) return self->stopRoom("");
+                        auto copy=localCopy(captureLevel(self->m_editorLayer),"Copy ");
+                        Notification::create(copy ? "Saved a local copy" : "Copy failed")->show();
+                    });
+                return;
+            }
+            return toggleRoom(nullptr);
+        }
+        if (lobby.host && lobby.valid()) {
+            if (!lobby.partner) {
+                lobby={};
+                return displayPeer("Hosting cancelled");
+            }
+            auto guest=lobby.partner;
+            auto token=lobby.token;
+            createQuickPopup("Share Level",fmt::format("Send this level to account <cy>{}</c> and allow live edits? Verify the ID with your friend.",guest),
+                "Decline","Share",[self=Ref<CollabUI>(this),guest,token](FLAlertLayer*,bool ok){
+                    if (!self->isRunning() || !lobby.valid() || lobby.partner!=guest || lobby.token!=token) return;
+                    if (!ok) { lobby={}; return self->displayPeer("Declined"); }
+                    if (self->m_editorLayer->m_playbackMode!=PlaybackMode::Not) return;
+                    auto snap=captureLevel(self->m_editorLayer);
+                    lobby.packed=snap.pack();
+                    Snapshot check;
+                    if (!check.unpack(lobby.packed) || !localCopy(snap,"Backup ")) {
+                        lobby={};
+                        return self->displayPeer("Unsupported or large level");
+                    }
+                    lobby.ready=true;
+                    lobby.expires=Lobby::Clock::now()+std::chrono::minutes(5);
+                    self->toggleRoom(nullptr);
+                });
+            return;
+        }
+        if (!globed::api::available() || !globed::api::room::isOwner() || !globed::api::room::isInRoom())
+            return toggleRoom(nullptr);
+        auto id=globed::api::room::getId();
+        createQuickPopup("Collab","Host this level for one trusted guest. A local backup is created before sending. Remote changes can clear undo.",
+            "Same Copy","Host Level",[self=Ref<CollabUI>(this),id](FLAlertLayer*,bool host){
+                if (!self->isRunning() || id!=globed::api::room::getId() || !globed::api::room::isOwner()) return;
+                if (!host) return self->toggleRoom(nullptr);
+                lobby.start(self->m_editorLayer);
+                self->schedule(schedule_selector(CollabUI::hostStatus),.25f);
+                self->displayPeer("Hosting - waiting for guest");
+            });
+    }
+
+    void hostStatus(float) {
+        if (!lobby.host || !lobby.valid() || lobby.editor!=m_editorLayer) {
+            this->unschedule(schedule_selector(CollabUI::hostStatus));
+            if (m_fields->session.prefix.empty()) displayPeer("Hosting ended");
+            return;
+        }
+        if (!lobby.ready && lobby.partner)
+            displayPeer(fmt::format("Account {} wants to join\nClick Collab to review",lobby.partner));
+        if (lobby.ready && !lobby.packed.empty())
+            displayPeer(fmt::format("Sending level {}%",100*lobby.sent/lobby.packed.size()));
+    }
+
     void autoConnect(float) {
-        if (lobby.ready && lobby.valid() && m_fields->session.prefix.empty()) toggleRoom(nullptr);
+        if (lobby.opening == m_editorLayer->m_level && lobby.ready && lobby.valid() && m_fields->session.prefix.empty()) toggleRoom(nullptr);
     }
 
     void displayPeer(std::string const& text) {
@@ -112,6 +177,7 @@ class $modify(CollabUI, EditorUI) {
         auto& peer = m_fields->session.peer;
         if (peer.joined && globed::api::room::getId() == peer.room)
             CollabEvent(peer.prefix() + "X" + (message.empty() ? "" : " " + message)).send(peer.partner);
+        if (lobby.host && lobby.editor==m_editorLayer) lobby={};
         m_fields->listener.reset();
         m_fields->task.cancel();
         m_fields->session = Session{};
@@ -176,12 +242,18 @@ class $modify(CollabUI, EditorUI) {
             peer.host = globed::api::room::isOwner();
             if (paired) {
                 peer.trusted = lobby.partner;
-                lobby = {};
+                if (!peer.host) {
+                    s.client = lobby.token;
+                    lobby = {};
+                }
             }
             peer.local = s.client;
             peer.layout = fmt::format("{:016x}", hash);
             m_fields->listener.emplace(CollabEvent::listen([this](CollabEvent const& ev, globed::EventOptions const& opts) {
-                m_fields->session.peer.receive(opts.sender, ev.data);
+                auto& peer=m_fields->session.peer;
+                if (peer.host && lobby.host && lobby.ready && ev.data.starts_with(std::to_string(peer.room)+" ") &&
+                    !ev.data.starts_with(std::to_string(peer.room)+" "+lobby.token+" ")) return;
+                peer.receive(opts.sender, ev.data);
             }));
             if (!peer.host) {
                 peer.partner = peer.owner;
@@ -203,9 +275,14 @@ class $modify(CollabUI, EditorUI) {
             if (!globed::api::net::isConnected() || globed::api::room::getId() != peer.room ||
                 globed::api::room::getOwner() != peer.owner) return stopRoom("Room changed");
             if (!peer.error.empty()) return stopRoom(peer.error);
+            if (peer.host && peer.trusted && !peer.joined && !peer.partner) {
+                if (!lobby.valid()) return stopRoom("Transfer expired");
+                return;
+            }
             if (++peer.idle > 180) return stopRoom("Timeout - check copies");
             if (!peer.joined) {
                 if (peer.host && peer.partner && (peer.trusted || globed::api::user::isFriend(peer.partner))) {
+                    if (peer.trusted) lobby={};
                     CollabEvent(peer.accept()).send(peer.partner);
                     displayPeer("Connecting...");
                     return;
