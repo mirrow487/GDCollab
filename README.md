@@ -15,25 +15,29 @@ cmake --build build
 
 ## Edit together with Globed
 
-1. Both players install Globed 2.3 or newer and GDCollab 0.4.0. Restart Geometry Dash. Older GDCollab versions cannot pair with this build.
-2. Join the same private Globed room. Click **Collab** beside **Leave Room**. The owner chooses **Host** and the other player chooses **Join**. This authorizes live editing for the next editor opening without changing the persistent mod settings.
-3. The first guest recognized as a Geometry Dash friend pairs automatically. Otherwise the host clicks **Collab** again to check the guest account ID and accept or decline. Only pair with someone you trust.
-4. Wait for **Paired** on both PCs. Within three minutes, both open identical editable copies. The mod connects automatically. Open them within 90 seconds of each other. Do not click the editor Collab button while connecting, as this disconnects.
-5. Wait for **Friend** on both screens. Place one object and confirm it appears on the other PC. Try moving and deleting it. Deselect when prompted. Work in separate areas and keep edits small.
-6. Before saving, verify the changes on both screens. Each player saves locally. Click **Collab** in the editor to disconnect. If sync stops, compare copies and reconcile any differences before reconnecting.
+1. Both players install Globed 2.3 or newer and GDCollab 0.5.0. Restart Geometry Dash. Older GDCollab versions cannot pair with this build.
+2. Either player can host. The host creates a private Globed room, invites the guest using Globed and opens an editable level. The guest stays in the room menu.
+3. In the editor the room owner clicks **Collab → Host Level**. The guest clicks **Join Level** next to **Leave Room** and confirms. These controls authorize this session without changing persistent settings.
+4. When the request appears, the host clicks **Collab**, checks the guest account ID and clicks **Share**. The mod creates a separate local **Backup** level before sending the current editor snapshot, including unsaved objects.
+5. The guest stays in Globed while the green progress bar advances. Click **Join Level** again to cancel. When complete the mod opens a new local **Collab** level in the editor. Wait for **Friend** on both screens before editing. Try placing one block first.
+6. The host saves the main level with normal editor controls. The guest can save their own local level or use **Collab → Save a Copy** for an additional copy. Verify that both players see the same changes before saving. Use **Collab** to disconnect.
 
-If the Globed button is missing, enable **Use Globed rooms** and **Allow live edits on trusted copies** in the mod settings. Open identical copies and click **Collab** inside both editors. Guests who are not recognized friends require host confirmation.
+### Transfer limits
 
-The mod sends targeted [Globed central server events](https://github.com/GlobedGD/globed2/blob/v2.3.1/docs/server-events.md) for pairing, cursor positions, selection details and edits. The initial handshake includes a layout fingerprint. The guest trusts the current room owner. A lost acknowledgment triggers a retry and duplicate frames are ignored. Use only with people you trust. The mod checks local room state and the sender ID. The server does not validate level contents. No external relay setup is needed in this mode.
+The transfer includes editor settings, objects and song and sound IDs. Music and sound files are not included. Changes to global settings or songs after joining stay local. Each transfer has a five-minute timeout, a 1 MiB compressed limit, a 16 MiB uncompressed limit and a 200,000-object limit. Transfers use requested 4 KiB chunks and validate the completed snapshot before opening. Use only trusted rooms and review the guest ID. A backup is a separate local level, subject to the game's normal save behavior. Keep an external backup for important work.
 
-Globed frames are capped at 12 KiB. Large pastes can stop sync. If the request times out, check both players have identical copies, the correct room and compatible mod versions. Changing owner or leaving the room stops syncing. Global settings, color channel definitions and song changes stay local.
+If both players already have identical copies, enable **Use Globed rooms** and **Allow live edits on trusted copies** in the mod settings. Open the copies and click **Collab** in both editors. The owner chooses **Same Copy**. Only this fallback and the private Python relay require matching starting copies.
+
+The mod sends targeted [Globed central server events](https://github.com/GlobedGD/globed2/blob/v2.3.1/docs/server-events.md) for level transfers, pairing, cursor positions, selection details and edits. The initial handshake includes a layout fingerprint. The guest trusts the current room owner. A lost acknowledgment triggers a retry and duplicate frames are ignored. Use only with people you trust. The mod checks local room state and the sender ID. The server does not validate level contents. No external relay setup is needed in this mode.
+
+Globed frames are capped at 12 KiB. Large pastes can stop sync. If the request times out, check the room, level size and mod versions. Changing owner or leaving the room stops syncing. Global settings, color channel definitions and song changes stay local.
 
 ## Optional private relay
 
 Turn off **Use Globed rooms** on both computers to use the Python relay instead.
 
 
-1. Both players need version 0.4.0 and identical editable copies. Duplicate the level first. Keep an untouched backup.
+1. Both players need version 0.5.0 and identical editable copies. Duplicate the level first. Keep an untouched backup.
 2. One player runs the updated relay.py with Python 3.10+ on a private LAN or VPN. Substitute the host’s actual private address.
 
    ```
