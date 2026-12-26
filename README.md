@@ -4,7 +4,7 @@ Experimental two-player live editing for Windows x64, Geometry Dash 2.2091 and G
 
 ## Install on both PCs
 
-Push the project to GitHub with Actions enabled. Open the **Windows mod** workflow, download the **GDCollab-Windows** artifact from a successful run and unzip it. Put the .geode file in each game's geode/mods directory and restart the game.
+Sign in to GitHub. Open the **Windows mod** workflow, download the **GDCollab-Windows** artifact from a successful run and unzip it. Put the .geode file in each game's geode/mods directory and restart the game.
 
 For a local build, install the matching Geode SDK, Geode CLI, CMake, Ninja and Visual Studio C++ tools with Clang. Set GEODE_SDK to the SDK directory. From a Developer PowerShell run
 
@@ -13,9 +13,24 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang
 cmake --build build
 ```
 
-## Edit together
+## Edit together with Globed
 
-1. Both players need version 0.2.0 and identical editable copies. Duplicate the level first. Keep an untouched backup.
+1. Both players install Globed 2.3 or newer and GDCollab 0.3.0. In Geode → GD Collab Inspector → Settings, enable **Use Globed rooms** and **Allow live edits on trusted copies**. Ignore the relay URL and room code.
+2. Create a private Globed room and invite one trusted friend. Join the same room before entering the editor. Each player needs an identical editable copy. Keep an untouched backup.
+3. Open the copies. The room owner clicks **Collab** first, then the guest clicks **Collab**. The owner checks the numeric Geometry Dash account ID shown on screen with the guest and clicks **Collab** again to accept. Ignore unknown IDs until the request times out.
+4. Wait for **Friend** on both screens. Place one object and confirm it appears on the other PC. Try moving and deleting it. Deselect objects when prompted. Work in separate areas and keep edits small.
+5. Before saving, check that both players see the same changes. Save each copy normally. Click **Collab** to disconnect. If sync stops, compare copies and reconcile any differences before reconnecting.
+
+The mod sends targeted [Globed central server events](https://github.com/GlobedGD/globed2/blob/v2.3.1/docs/server-events.md) for pairing, cursor positions, selection details and edits. The initial handshake includes a layout fingerprint. The owner confirms the guest, and the guest trusts the current room owner. Use only with people you trust. The mod checks local room state and the sender ID. The server does not validate level contents. No external relay setup is needed in this mode.
+
+Globed frames are capped at 12 KiB. Large pastes can stop sync. If the request times out, check both players have identical copies, the correct room and compatible mod versions. Changing owner or leaving the room stops syncing. Global settings, color channel definitions and song changes stay local.
+
+## Optional private relay
+
+Turn off **Use Globed rooms** on both computers to use the Python relay instead.
+
+
+1. Both players need version 0.3.0 and identical editable copies. Duplicate the level first. Keep an untouched backup.
 2. One player runs the updated relay.py with Python 3.10+ on a private LAN or VPN. Substitute the host’s actual private address.
 
    ```
@@ -29,8 +44,8 @@ cmake --build build
 
 ## Limits and trust
 
-This build has no in-game verification yet. Start with a small disposable level. Each active poll scans all objects and can cause lag on large levels. Sync pauses during playtesting. Avoid long pauses and playtesting while connected. Sessions time out after 30 seconds of inactivity. Object records are limited to 16 KiB and requests and queued edits to 256 KiB each.
+This build has no in-game verification yet. Start with a small disposable level. Each active poll scans all objects and can cause lag on large levels. Sync pauses during playtesting. Avoid long pauses and playtesting while connected. Sessions time out after 30 seconds of inactivity. In relay mode, object records are limited to 16 KiB and requests and queued edits to 256 KiB each.
 
-Use a trusted private network and restrict inbound TCP 8765 to your friend. Never expose this development server to the public internet. HTTP is unencrypted. Anyone with access and the code can submit game data to the editor. The relay holds the code, session IDs, baseline fingerprint, cursors, selection text and unacknowledged object records in memory. Expired rooms are removed on subsequent requests. The relay is not a backup.
+For the Python relay, use a trusted private network and restrict inbound TCP 8765 to your friend. Never expose this development server to the public internet. HTTP is unencrypted. Anyone with access and the code can submit game data to the editor. The relay holds the code, session IDs, baseline fingerprint, cursors, selection text and unacknowledged object records in memory. Expired rooms are removed on subsequent requests. The relay is not a backup.
 
 Run `python -m unittest -v` for protocol tests. In game check simultaneous placement, transforms, group and trigger changes, deletion, conflicts, disconnects and save/reopen on two disposable copies.

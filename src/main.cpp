@@ -114,7 +114,7 @@ class $modify(CollabUI, EditorUI) {
     void toggleRoom(CCObject*) {
         auto& s = m_fields->session;
         auto& peer = s.peer;
-        if (peer.host && peer.partner && !peer.joined) {
+        if (peer.host && peer.partner && !peer.joined && peer.prompted) {
             if (globed::api::room::getId() != peer.room || !globed::api::room::isOwner())
                 return stopRoom("Room changed");
             CollabEvent(peer.accept()).send(peer.partner);
@@ -192,6 +192,7 @@ class $modify(CollabUI, EditorUI) {
             if (!peer.error.empty()) return stopRoom(peer.error);
             if (++peer.idle > 60) return stopRoom("Timeout - check copies");
             if (!peer.joined) {
+                peer.prompted = peer.host && peer.partner;
                 if (peer.host && peer.partner)
                     displayPeer(fmt::format("Account {}\nCollab to accept\nIgnore if unknown", peer.partner));
                 if (!peer.host && peer.idle % 16 == 0) CollabEvent(peer.hello()).send(peer.owner);

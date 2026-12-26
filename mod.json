@@ -6,7 +6,7 @@
   "developer": "GDCollab",
   "version": "v0.3.0",
   "description": "Edit and inspect objects with a friend in the level editor.",
-  "dependencies": {"dankmeme.globed2": {"version": ">=2.3.0", "importance": "suggested"}},
+  "dependencies": {"dankmeme.globed2": {"version": ">=2.3.0", "required": false}},
   "settings": {
     "globed": {"name":"Use Globed rooms","type":"bool","default":true},
     "live": {"name":"Allow live edits on trusted copies","type":"bool","default":false},

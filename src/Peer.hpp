@@ -11,7 +11,7 @@
 struct Peer {
     unsigned room = 0, received = 0, applied = 0, sent = 0, confirmed = 0;
     int owner = 0, partner = 0, idle = 0, quiet = 0;
-    bool host = false, joined = false, oweAck = false;
+    bool prompted = false, host = false, joined = false, oweAck = false;
     std::string local, remote, layout, error, previous;
     std::map<std::string, unsigned> outstanding;
     struct Frame { unsigned seq, ack; std::string data; };
