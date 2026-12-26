@@ -15,13 +15,16 @@ cmake --build build
 
 ## Edit together with Globed
 
-1. Both players install Globed 2.3 or newer and GDCollab 0.3.0. In Geode → GD Collab Inspector → Settings, enable **Use Globed rooms** and **Allow live edits on trusted copies**. Ignore the relay URL and room code.
-2. Create a private Globed room and invite one trusted friend. Join the same room before entering the editor. Each player needs an identical editable copy. Keep an untouched backup.
-3. Open the copies. The room owner clicks **Collab** first, then the guest clicks **Collab**. The owner checks the numeric Geometry Dash account ID shown on screen with the guest and clicks **Collab** again to accept. Ignore unknown IDs until the request times out.
-4. Wait for **Friend** on both screens. Place one object and confirm it appears on the other PC. Try moving and deleting it. Deselect objects when prompted. Work in separate areas and keep edits small.
-5. Before saving, check that both players see the same changes. Save each copy normally. Click **Collab** to disconnect. If sync stops, compare copies and reconcile any differences before reconnecting.
+1. Both players install Globed 2.3 or newer and GDCollab 0.4.0. Restart Geometry Dash. Older GDCollab versions cannot pair with this build.
+2. Join the same private Globed room. Click **Collab** beside **Leave Room**. The owner chooses **Host** and the other player chooses **Join**. This authorizes live editing for the next editor opening without changing the persistent mod settings.
+3. The first guest recognized as a Geometry Dash friend pairs automatically. Otherwise the host clicks **Collab** again to check the guest account ID and accept or decline. Only pair with someone you trust.
+4. Wait for **Paired** on both PCs. Within three minutes, both open identical editable copies. The mod connects automatically. Open them within 90 seconds of each other. Do not click the editor Collab button while connecting, as this disconnects.
+5. Wait for **Friend** on both screens. Place one object and confirm it appears on the other PC. Try moving and deleting it. Deselect when prompted. Work in separate areas and keep edits small.
+6. Before saving, verify the changes on both screens. Each player saves locally. Click **Collab** in the editor to disconnect. If sync stops, compare copies and reconcile any differences before reconnecting.
 
-The mod sends targeted [Globed central server events](https://github.com/GlobedGD/globed2/blob/v2.3.1/docs/server-events.md) for pairing, cursor positions, selection details and edits. The initial handshake includes a layout fingerprint. The owner confirms the guest, and the guest trusts the current room owner. Use only with people you trust. The mod checks local room state and the sender ID. The server does not validate level contents. No external relay setup is needed in this mode.
+If the Globed button is missing, enable **Use Globed rooms** and **Allow live edits on trusted copies** in the mod settings. Open identical copies and click **Collab** inside both editors. Guests who are not recognized friends require host confirmation.
+
+The mod sends targeted [Globed central server events](https://github.com/GlobedGD/globed2/blob/v2.3.1/docs/server-events.md) for pairing, cursor positions, selection details and edits. The initial handshake includes a layout fingerprint. The guest trusts the current room owner. A lost acknowledgment triggers a retry and duplicate frames are ignored. Use only with people you trust. The mod checks local room state and the sender ID. The server does not validate level contents. No external relay setup is needed in this mode.
 
 Globed frames are capped at 12 KiB. Large pastes can stop sync. If the request times out, check both players have identical copies, the correct room and compatible mod versions. Changing owner or leaving the room stops syncing. Global settings, color channel definitions and song changes stay local.
 
@@ -30,7 +33,7 @@ Globed frames are capped at 12 KiB. Large pastes can stop sync. If the request t
 Turn off **Use Globed rooms** on both computers to use the Python relay instead.
 
 
-1. Both players need version 0.3.0 and identical editable copies. Duplicate the level first. Keep an untouched backup.
+1. Both players need version 0.4.0 and identical editable copies. Duplicate the level first. Keep an untouched backup.
 2. One player runs the updated relay.py with Python 3.10+ on a private LAN or VPN. Substitute the host’s actual private address.
 
    ```
