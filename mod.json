@@ -4,9 +4,10 @@
   "id": "gdcollab.inspector",
   "name": "GD Collab Inspector",
   "developer": "GDCollab",
-  "version": "v0.1.0",
-  "description": "Inspect selected objects with a friend in the level editor.",
+  "version": "v0.2.0",
+  "description": "Edit and inspect objects with a friend in the level editor.",
   "settings": {
+    "live": {"name":"Allow live edits on trusted copies","type":"bool","default":false},
     "relay": {"name":"Relay URL","type":"string","default":"http://127.0.0.1:8765"},
     "room": {"name":"Private room code (8-64 characters)","type":"string","default":""}
   }
