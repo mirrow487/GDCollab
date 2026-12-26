@@ -3,6 +3,9 @@
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
 #include <random>
+#include <dankmeme.globed2/soft-link/API.hpp>
+#include <dankmeme.globed2/core/Event.hpp>
+#include "Peer.hpp"
 #include <cmath>
 
 #include <map>
@@ -11,7 +14,19 @@
 using namespace geode::prelude;
 
 using Records = std::map<std::string, std::string>;
+struct CollabEvent : globed::ServerEvent<CollabEvent, globed::EventServer::Central> {
+    static constexpr auto Id = "edits-v3"_spr;
+    std::string data;
+    explicit CollabEvent(std::string value) : data(std::move(value)) {}
+    std::vector<uint8_t> encode() const { return {data.begin(), data.end()}; }
+    static Result<CollabEvent> decode(std::span<const uint8_t> bytes) {
+        if (bytes.empty() || bytes.size() > 12288) return Err("Invalid collab frame");
+        return Ok(CollabEvent(std::string(bytes.begin(), bytes.end())));
+    }
+};
+
 struct Session {
+    Peer peer;
     std::string url, prefix, client, reply;
     unsigned seq = 0, ack = 0, next = 0;
     std::unordered_map<int, std::string> ids;
@@ -50,6 +65,7 @@ class $modify(CollabUI, EditorUI) {
         CCLabelBMFont* panel;
         CCLabelBMFont* cursor;
         Session session;
+        std::optional<geode::ListenerHandle> listener;
         geode::async::TaskHolder<geode::utils::web::WebResponse> task;
     };
     bool init(LevelEditorLayer* layer) {
@@ -85,6 +101,10 @@ class $modify(CollabUI, EditorUI) {
 
     void stopRoom(std::string message) {
         this->unschedule(schedule_selector(CollabUI::pollRoom));
+        auto& peer = m_fields->session.peer;
+        if (peer.joined && globed::api::room::getId() == peer.room)
+            CollabEvent(peer.prefix() + "X").send(peer.partner);
+        m_fields->listener.reset();
         m_fields->task.cancel();
         m_fields->session = Session{};
         m_fields->cursor->setVisible(false);
@@ -93,6 +113,14 @@ class $modify(CollabUI, EditorUI) {
 
     void toggleRoom(CCObject*) {
         auto& s = m_fields->session;
+        auto& peer = s.peer;
+        if (peer.host && peer.partner && !peer.joined) {
+            if (globed::api::room::getId() != peer.room || !globed::api::room::isOwner())
+                return stopRoom("Room changed");
+            CollabEvent(peer.accept()).send(peer.partner);
+            displayPeer("Connecting...");
+            return;
+        }
         if (!s.prefix.empty()) return stopRoom("");
         if (!Mod::get()->getSettingValue<bool>("live")) {
             FLAlertLayer::create("Live editing", "Use a backup copy. Remote changes can clear undo history. Enable live edits in settings for trusted friends only.", "OK")->show();
@@ -100,14 +128,20 @@ class $modify(CollabUI, EditorUI) {
         }
         auto room = Mod::get()->getSettingValue<std::string>("room");
         auto url = Mod::get()->getSettingValue<std::string>("relay");
-        if (room.size() < 8 || room.size() > 64 ||
+        bool useGlobed = Mod::get()->getSettingValue<bool>("globed");
+        if (useGlobed && (!globed::api::available() || !globed::api::net::isConnected() ||
+            !globed::api::room::isInRoom() || !globed::api::room::getId() || globed::api::room::getOwner() <= 0)) {
+            FLAlertLayer::create("Collab", "Join a trusted Globed room first. Use Globed 2.3 or newer.", "OK")->show();
+            return;
+        }
+        if (!useGlobed && (room.size() < 8 || room.size() > 64 ||
             room.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos ||
-            !(url.starts_with("https://") || url.starts_with("http://"))) {
+            !(url.starts_with("https://") || url.starts_with("http://")))) {
             FLAlertLayer::create("Collab", "Set a relay URL and room code in the mod settings first.", "OK")->show();
             return;
         }
         if (m_editorLayer->m_playbackMode != PlaybackMode::Not) return;
-        if (url.back() == '/') url.pop_back();
+        if (!url.empty() && url.back() == '/') url.pop_back();
         s.url = url + "/edit2";
         std::random_device rng;
         s.client = fmt::format("{:08x}{:08x}", rng(), rng());
@@ -127,7 +161,21 @@ class $modify(CollabUI, EditorUI) {
             for (unsigned char c : record + ";") hash = (hash ^ c) * 1099511628211ULL;
         }
         s.prefix = fmt::format("{} {} {:016x}", room, s.client, hash);
-        displayPeer("Connecting...");
+        if (useGlobed) {
+            peer.room = globed::api::room::getId();
+            peer.owner = globed::api::room::getOwner();
+            peer.host = globed::api::room::isOwner();
+            peer.local = s.client;
+            peer.layout = fmt::format("{:016x}", hash);
+            m_fields->listener.emplace(CollabEvent::listen([this](CollabEvent const& ev, globed::EventOptions const& opts) {
+                m_fields->session.peer.receive(opts.sender, ev.data);
+            }));
+            if (!peer.host) {
+                peer.partner = peer.owner;
+                CollabEvent(peer.hello()).send(peer.owner);
+            }
+            displayPeer(peer.host ? "Waiting for guest" : "Waiting for owner");
+        } else displayPeer("Connecting...");
         this->schedule(schedule_selector(CollabUI::pollRoom), .5f);
     }
 
@@ -137,6 +185,23 @@ class $modify(CollabUI, EditorUI) {
         auto layer = m_editorLayer;
         if (s.prefix.empty() || f->task.isPending() || layer->m_playbackMode != PlaybackMode::Not) return;
 
+        auto& peer = s.peer;
+        if (peer.room) {
+            if (!globed::api::net::isConnected() || globed::api::room::getId() != peer.room ||
+                globed::api::room::getOwner() != peer.owner) return stopRoom("Room changed");
+            if (!peer.error.empty()) return stopRoom(peer.error);
+            if (++peer.idle > 60) return stopRoom("Timeout - check copies");
+            if (!peer.joined) {
+                if (peer.host && peer.partner)
+                    displayPeer(fmt::format("Account {}\nCollab to accept\nIgnore if unknown", peer.partner));
+                if (!peer.host && peer.idle % 16 == 0) CollabEvent(peer.hello()).send(peer.owner);
+                return;
+            }
+            if (!peer.inbox.empty()) {
+                auto const& frame = peer.inbox.front();
+                s.reply = fmt::format("{} {}", frame.seq, frame.data);
+            }
+        }
         Records current;
         std::map<std::string, GameObject*> live;
         for (auto o : CCArrayExt<GameObject*>(layer->m_objects)) {
@@ -163,6 +228,9 @@ class $modify(CollabUI, EditorUI) {
                 if (split == std::string::npos) return stopRoom("Invalid edit");
                 auto key = row.substr(0, split);
                 auto value = row.substr(split + 1);
+                if (peer.room && (peer.conflict(key) || edits.contains(key))) return stopRoom("Edit conflict");
+                if (peer.room && !s.saved.contains(key) && !key.starts_with(peer.remote + "_"))
+                    return stopRoom("Unknown object");
                 if (value != "-" && !validRecord(value)) return stopRoom("Invalid object");
                 if (current.contains(key) != s.saved.contains(key) ||
                     (current.contains(key) && current.at(key) != s.saved.at(key)))
@@ -194,6 +262,7 @@ class $modify(CollabUI, EditorUI) {
                 }
             }
             if (!edits.empty()) this->updateButtons();
+            if (peer.room) peer.finish(!edits.empty());
             s.ack = ack;
             s.reply.clear();
             f->cursor->setVisible(ack != 0);
@@ -208,11 +277,27 @@ class $modify(CollabUI, EditorUI) {
                                : fmt::format("{} selected", count);
         std::replace(info.begin(), info.end(), '\n', '|');
         auto mouse = layer->m_objectLayer->convertToNodeSpace(geode::cocos::getMousePos());
-        auto packet = fmt::format("{} {} {} {:.0f} {:.0f}\n{}", s.prefix, ++s.seq, s.ack, mouse.x, mouse.y, info);
+        std::string edits;
+        std::vector<std::string> keys;
         for (auto const& [key, value] : current)
-            if (!s.saved.contains(key) || s.saved.at(key) != value) packet += "\n" + key + " " + value;
+            if (!s.saved.contains(key) || s.saved.at(key) != value) {
+                edits += "\n" + key + " " + value;
+                keys.push_back(key);
+            }
         for (auto const& [key, value] : s.saved)
-            if (!current.contains(key)) packet += "\n" + key + " -";
+            if (!current.contains(key)) {
+                edits += "\n" + key + " -";
+                keys.push_back(key);
+            }
+        if (peer.room) {
+            auto status = fmt::format("{:.0f} {:.0f} 0\n{}", mouse.x, mouse.y, info);
+            auto msg = peer.update(status, edits, keys);
+            if (!peer.error.empty()) return stopRoom(peer.error);
+            if (!msg.empty()) CollabEvent(std::move(msg)).send(peer.partner);
+            s.saved = std::move(current);
+            return;
+        }
+        auto packet = fmt::format("{} {} {} {:.0f} {:.0f}\n{}", s.prefix, ++s.seq, s.ack, mouse.x, mouse.y, info) + edits;
         if (packet.size() > 262144) return stopRoom("Edit too large");
         s.saved = std::move(current);
         geode::utils::web::WebRequest req;
